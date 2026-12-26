@@ -209,7 +209,7 @@
     const ptr = { x: o.x, y: o.y, t: null, hist: [], seen: false };
     const shake = new Shake();
     let now = 0, clock = null;
-    let hold = 0, holdX = 0, holdZ = 0, shakeInfo = { n: 0, kind: null }, armed = true, lastShakeT = -1e9, coolUntil = -1e9, coolSoft = -1e9, fired = null, blockSoft = false;
+    let hold = 0, holdX = 0, holdZ = 0, shakeInfo = { n: 0, kind: null }, armed = true, lastShakeT = -1e9, coolUntil = -1e9, coolSoft = -1e9, fired = null, blockSoft = false, felt = false;
 
     // body
     let R = { x: 0, z: 0 }, V = { x: 0, z: 0 }, yaw = o.heading, yawV = 0, turnSign = 0, want = o.heading;
@@ -252,13 +252,20 @@
       if (gap < 0) t = ptr.t;
       const jump = d > TUNE.jumpPx && (gap > 70 || !ptr.seen);
       ptr.x = x; ptr.y = y; ptr.t = t; ptr.seen = true;
-      if (jump) { startDash(); shake.reset(); ptr.hist.length = 0; }
+      if (jump) { startDash(); if (!felt) shake.reset(); ptr.hist.length = 0; }
       ptr.hist.push({ x, y, t });
       if (ptr.hist.length > 400) ptr.hist.splice(0, 200);
       if (auto && hypot(x - auto.px, y - auto.py) > 18) auto = null;
-      if (jump || auto) return;
+      if (jump || auto || felt) return;
       if (shake.add(x, y, t)) judge(t);
     }
+    // The hand that strokes or shakes the cat, when the host steers the cat apart from the real pointer.
+    // From the first call on, pointerMove() no longer counts as stroking.
+    function feel(x, y, t) {
+      felt = true;
+      if (!auto && shake.add(x, y, t)) judge(t);
+    }
+    function unfeel() { shake.reset(); }
     function judge(t) {
       const r = shakeInfo = shake.read(t);
       if (r.n >= 2) lastShakeT = t;
@@ -789,7 +796,7 @@
 
     // ---- settings
     const api = {
-      pointerMove, press, scroll, meow, grab, drop, trigger, update, pointerLeave,
+      pointerMove, feel, unfeel, press, scroll, meow, grab, drop, trigger, update, pointerLeave,
       setLoading(v) { loading = !!v; if (!v) loadUntil = 0; },
       setBounds(w, h) { W = w > 0 ? w : Infinity; Hh = h > 0 ? h : Infinity; const x = clamp(ptr.x, 0, W), y = clamp(ptr.y, 0, Hh); if (x !== ptr.x || y !== ptr.y) { ptr.x = x; ptr.y = y; ptr.hist.length = 0; shake.reset(); startDash(); } },
       setScale(v) { // about the hotspot

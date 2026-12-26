@@ -27,8 +27,9 @@ const PET_SHIM_TAG: &str = r#"<script>
     onConfig: (cb) => cfgCbs.push(cb),
     onAction: (cb) => actCbs.push(cb),
     sendReady: () => post({ t: 'ready' }),
-    updateYarnHitbox: (x, y, r) => post({
-      t: 'yarn', x, y, r, cw: window.innerWidth || 1, ch: window.innerHeight || 1
+    sendWork: () => post({ t: 'work', text: window.__petWork ? window.__petWork() : '' }),
+    updateYarnHitbox: (x, y, r, cat) => post({
+      t: 'yarn', cat, x, y, r, cw: window.innerWidth || 1, ch: window.innerHeight || 1
     }),
   };
 })();
@@ -66,6 +67,8 @@ const PANEL_SHIM_TAG: &str = r#"<script>
     setAutoStart: (enabled) => post({ t: 'autostart', enabled }),
     hidePanel: () => post({ t: 'hide' }),
     spawnExtra: () => post({ t: 'extra' }),
+    selectCat: (cat) => post({ t: 'scope', cat }),
+    removeCat: (cat) => post({ t: 'remove', cat }),
     quitApp: () => post({ t: 'quit' }),
   };
 })();
