@@ -70,6 +70,18 @@ pub fn compute_target_bounds(monitor_index: usize) -> RectPx {
     };
 }
 
+/// "s:x,y,w,h;..." message with the work areas the overlay currently covers.
+pub fn screens_message(monitor_index: usize) -> String {
+    let mons = get_monitors_sorted();
+    let areas: Vec<String> = mons
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| monitor_index == 0 || monitor_index > mons.len() || i + 1 == monitor_index)
+        .map(|(_, m)| format!("{},{},{},{},{}", m.work.x, m.work.y, m.work.w, m.work.h, m.scale))
+        .collect();
+    format!("s:{}", areas.join(";"))
+}
+
 pub fn monitor_list_json() -> Value {
     let mons = get_monitors_sorted();
     let mut arr = vec![json!({ "index": 0, "label": "Tất cả màn hình (Ghép ngang)" })];
@@ -87,20 +99,24 @@ pub fn monitor_list_json() -> Value {
 #[cfg(target_os = "windows")]
 mod imp {
     use super::{MonitorRect, RectPx};
-    use tao::dpi::{PhysicalPosition, PhysicalSize};
     use tao::platform::windows::WindowExtWindows;
     use tao::window::Window;
-    use windows_sys::Win32::Foundation::{BOOL, HANDLE, HWND, LPARAM, POINT, RECT};
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::{
+        BOOL, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    };
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE};
     use windows_sys::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
     };
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetWindow, GetWindowLongPtrW, IsWindowVisible, SetWindowLongPtrW,
-        SetWindowPos, GWL_EXSTYLE, GW_HWNDPREV, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        GetCursorPos, GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible,
+        SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GW_HWNDPREV, HWND_TOPMOST,
+        SPI_SETWORKAREA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+        SWP_NOZORDER, SWP_SHOWWINDOW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
     const MONITORINFOF_PRIMARY: u32 = 1;
@@ -121,10 +137,7 @@ mod imp {
         );
     }
 
-    pub fn acquire_single_instance(allow_multi: bool) -> bool {
-        if allow_multi {
-            return true;
-        }
+    pub fn acquire_single_instance() -> bool {
         let name: Vec<u16> = "Global\\CatCursorPet_Rust_SingleInstance\0"
             .encode_utf16()
             .collect();
@@ -199,19 +212,84 @@ mod imp {
         list
     }
 
-    pub fn set_window_rect(win: &Window, r: RectPx) {
-        win.set_outer_position(PhysicalPosition::new(r.x, r.y));
-        win.set_inner_size(PhysicalSize::new(r.w as u32, r.h as u32));
+    /// Move + resize in one call and return the rect the window really ended up with.
+    pub fn set_window_rect(win: &Window, r: RectPx) -> RectPx {
+        let hwnd = win.hwnd() as HWND;
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            let mut rc: RECT = std::mem::zeroed();
+            if GetWindowRect(hwnd, &mut rc) != 0 && rc.right > rc.left && rc.bottom > rc.top {
+                return RectPx {
+                    x: rc.left,
+                    y: rc.top,
+                    w: rc.right - rc.left,
+                    h: rc.bottom - rc.top,
+                };
+            }
+        }
+        r
     }
 
-    pub fn position_quick_panel(panel_win: &Window) {
+    static ON_DISPLAY_CHANGE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    unsafe extern "system" fn fixed_size_subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        notify: usize,
+    ) -> LRESULT {
+        match msg {
+            // Both windows are laid out in physical pixels by this module. tao's default handler
+            // would rescale them by the DPI ratio: the cat drifts off the cursor and the
+            // QuickPanel grows past the screen edge.
+            WM_DPICHANGED => return 0,
+            WM_DISPLAYCHANGE if notify != 0 => {
+                if let Some(f) = ON_DISPLAY_CHANGE.get() {
+                    f();
+                }
+            }
+            WM_SETTINGCHANGE if notify != 0 && wparam == SPI_SETWORKAREA as usize => {
+                if let Some(f) = ON_DISPLAY_CHANGE.get() {
+                    f();
+                }
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    /// Keep the overlay size independent of DPI changes and report monitor layout changes.
+    pub fn watch_display_changes(win: &Window, on_change: impl Fn() + Send + Sync + 'static) {
+        let _ = ON_DISPLAY_CHANGE.set(Box::new(on_change));
+        unsafe {
+            SetWindowSubclass(win.hwnd() as HWND, Some(fixed_size_subclass_proc), 0xCA7, 1);
+        }
+    }
+
+    /// Stop tao from resizing the QuickPanel when it moves to a monitor with another DPI.
+    pub fn ignore_dpi_rescale(win: &Window) {
+        unsafe {
+            SetWindowSubclass(win.hwnd() as HWND, Some(fixed_size_subclass_proc), 0xCA7, 0);
+        }
+    }
+
+    pub fn position_quick_panel(panel_win: &Window, height: f64) {
         let pm = get_monitors_sorted()[0].clone();
-        let w = (356.0 * pm.scale).round() as i32;
-        let h = (658.0 * pm.scale).round() as i32;
+        let w = ((356.0 * pm.scale).round() as i32).min(pm.work.w - 20);
+        let h = ((height * pm.scale).round() as i32).min(pm.work.h - 20);
         let x = (pm.work.x + pm.work.w - w - 12).max(pm.work.x + 8);
         let y = (pm.work.y + pm.work.h - h - 12).max(pm.work.y + 8);
-        panel_win.set_outer_position(PhysicalPosition::new(x, y));
-        panel_win.set_inner_size(PhysicalSize::new(w as u32, h as u32));
+        set_window_rect(panel_win, RectPx { x, y, w, h });
     }
 
     pub fn apply_overlay_styles(win: &Window) {
@@ -404,10 +482,7 @@ mod imp {
         }
     }
 
-    pub fn acquire_single_instance(allow_multi: bool) -> bool {
-        if allow_multi {
-            return true;
-        }
+    pub fn acquire_single_instance() -> bool {
         // Simple flock-style PID lock in /tmp so double-clicking doesn't spawn duplicates
         let lock_path = "/tmp/cat_cursor_pet_macos.lock";
         if let Ok(file) = OpenOptions::new().create(true).write(true).open(lock_path) {
@@ -464,16 +539,17 @@ mod imp {
         list
     }
 
-    pub fn set_window_rect(win: &Window, r: RectPx) {
+    pub fn set_window_rect(win: &Window, r: RectPx) -> RectPx {
         win.set_outer_position(LogicalPosition::new(r.x as f64, r.y as f64));
         win.set_inner_size(LogicalSize::new(r.w as f64, r.h as f64));
+        r
     }
 
-    pub fn position_quick_panel(panel_win: &Window) {
+    pub fn position_quick_panel(panel_win: &Window, height: f64) {
         // On macOS, Menu Bar is at the TOP-RIGHT, so anchor QuickPanel neatly below the Menu Bar!
         let pm = get_monitors_sorted()[0].clone();
         let w = 356.0;
-        let h = 658.0;
+        let h = height;
         let x = (pm.work.x as f64 + pm.work.w as f64 - w - 12.0).max(pm.work.x as f64 + 8.0);
         let y = pm.work.y as f64 + 34.0;
         panel_win.set_outer_position(LogicalPosition::new(x, y));
@@ -550,3 +626,5 @@ pub use imp::{
     acquire_single_instance, apply_overlay_styles, configure_panel_styles, ensure_overlay_highest,
     get_cursor_pos, get_monitors_sorted, init_app_env, position_quick_panel, set_window_rect,
 };
+#[cfg(target_os = "windows")]
+pub use imp::{ignore_dpi_rescale, watch_display_changes};

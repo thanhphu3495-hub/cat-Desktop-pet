@@ -25,6 +25,8 @@ pub const COATS: &[CoatInfo] = &[
     CoatInfo { key: "tuxedo", label: "Quý Tộc Tuxedo (Gốc)" },
 ];
 
+pub const QUALITIES: &[&str] = &["saver", "balanced", "smooth"];
+
 pub const MODES: &[&str] = &["follow", "roam", "sleep"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +50,8 @@ pub struct Settings {
     pub monitor_index: usize,
     pub hotkeys_enabled: bool,
     pub hotkey_modifier: String,
+    pub paw_cursor: bool,
+    pub quality: String,
 }
 
 impl Default for Settings {
@@ -71,6 +75,8 @@ impl Default for Settings {
             monitor_index: 0, // 0 = All monitors (cross-screen)
             hotkeys_enabled: true,
             hotkey_modifier: "ctrl".to_string(),
+            paw_cursor: true,
+            quality: "balanced".to_string(),
         }
     }
 }
@@ -105,6 +111,10 @@ impl Settings {
             if let Some(v) = obj.get("cursorOffset").and_then(|x| x.as_f64()) { self.cursor_offset = v.clamp(0.0, 80.0); }
             if let Some(v) = obj.get("monitorIndex").and_then(|x| x.as_u64()) { self.monitor_index = v as usize; }
             if let Some(v) = obj.get("hotkeysEnabled").and_then(|x| x.as_bool()) { self.hotkeys_enabled = v; }
+            if let Some(v) = obj.get("pawCursor").and_then(|x| x.as_bool()) { self.paw_cursor = v; }
+            if let Some(v) = obj.get("quality").and_then(|x| x.as_str()) {
+                if QUALITIES.contains(&v) { self.quality = v.to_string(); }
+            }
             if let Some(v) = obj.get("hotkeyModifier").and_then(|x| x.as_str()) {
                 if v == "ctrl" || v == "ctrl_alt" { self.hotkey_modifier = v.to_string(); }
             }
@@ -157,10 +167,7 @@ pub fn load_settings(data_dir: &Path) -> Settings {
     Settings::default()
 }
 
-pub fn save_settings(data_dir: &Path, settings: &Settings, allow_multi: bool) {
-    if allow_multi {
-        return;
-    }
+pub fn save_settings(data_dir: &Path, settings: &Settings) {
     let path = data_dir.join("settings.json");
     if let Ok(json) = serde_json::to_string_pretty(settings) {
         let _ = fs::write(path, json);

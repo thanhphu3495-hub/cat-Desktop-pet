@@ -653,10 +653,11 @@
   // field on a grid, the fields are melted together, and the outline is traced around the result as one smooth curve.
   const PAD = 7, FAR = 30;
   let gw = 0, gh = 0, gx = 0, gy = 0, gs = 1, cap = 0, field = [], sum = null, sharp = null, tmp = null, link = null;
+  let detail = 1; // above 1: a coarser grid, less work for a slightly softer picture
   function grid(px) {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (let i = 0; i < N; i++) { const a = sqrt(quu[i]), b = sqrt(qvv[i]); x0 = min(x0, cu[i] - a); x1 = max(x1, cu[i] + a); y0 = min(y0, cv[i] - b); y1 = max(y1, cv[i] + b); }
-    gs = px > 3 ? 0.55 : clamp(3.2 / px, 1, 1.25);
+    gs = px > 3 ? 0.55 : min(clamp(3.2 / px, 1, 1.25) * detail, max(1.25, 3 / px));
     gx = Math.floor((x0 - PAD) / gs) * gs; gy = Math.floor((y0 - PAD) / gs) * gs;  // locked to the cat, so nothing crawls while it stands
     gw = Math.ceil((x1 + PAD - gx) / gs) + 1; gh = Math.ceil((y1 + PAD - gy) / gs) + 1;
     const n = gw * gh;
@@ -1644,6 +1645,7 @@
   function draw(ctx, pose, opts) {
     const o = opts || {}, scale = o.scale || 1;
     COAT = COATS[o.coat] || COATS[coatName];
+    detail = o.detail || 1;
     let px = scale;
     if (ctx.getTransform) { const m = ctx.getTransform(); px *= hypot(m.a, m.b) || 1; }
     const hi = px > 3, step = hi ? 1 : 2;

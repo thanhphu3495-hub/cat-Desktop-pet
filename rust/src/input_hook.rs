@@ -21,11 +21,26 @@ static HOTKEYS_ENABLED: AtomicBool = AtomicBool::new(true);
 static REQUIRE_ALT: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(true);
 
-static YARN_X: AtomicI32 = AtomicI32::new(0);
-static YARN_Y: AtomicI32 = AtomicI32::new(0);
-static YARN_R: AtomicI32 = AtomicI32::new(0);
+/// Most cats the app can show at once; each one owns a yarn hitbox slot.
+pub const MAX_CATS: usize = 8;
+
+struct YarnHitbox {
+    x: AtomicI32,
+    y: AtomicI32,
+    r: AtomicI32,
+}
+
+static YARNS: [YarnHitbox; MAX_CATS] = [const {
+    YarnHitbox {
+        x: AtomicI32::new(0),
+        y: AtomicI32::new(0),
+        r: AtomicI32::new(0),
+    }
+}; MAX_CATS];
 static GRABBING_YARN: AtomicBool = AtomicBool::new(false);
 static SWALLOW_RIGHT_UP: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static LEFT_DOWN: AtomicBool = AtomicBool::new(false);
 
 static EVENT_SENDER: OnceLock<Box<dyn Fn(HookEvent) + Send + Sync>> = OnceLock::new();
 
@@ -34,11 +49,12 @@ pub fn set_hotkey_config(enabled: bool, require_alt: bool) {
     REQUIRE_ALT.store(require_alt, Ordering::Relaxed);
 }
 
-pub fn set_yarn_hitbox(x: i32, y: i32, r: i32) {
-    YARN_X.store(x, Ordering::Relaxed);
-    YARN_Y.store(y, Ordering::Relaxed);
-    YARN_R.store(r, Ordering::Relaxed);
-    if r <= 0 {
+pub fn set_yarn_hitbox(slot: usize, x: i32, y: i32, r: i32) {
+    let Some(yarn) = YARNS.get(slot) else { return };
+    yarn.x.store(x, Ordering::Relaxed);
+    yarn.y.store(y, Ordering::Relaxed);
+    yarn.r.store(r, Ordering::Relaxed);
+    if YARNS.iter().all(|h| h.r.load(Ordering::Relaxed) <= 0) {
         GRABBING_YARN.store(false, Ordering::Relaxed);
         SWALLOW_RIGHT_UP.store(false, Ordering::Relaxed);
     }
@@ -50,14 +66,12 @@ pub fn stop() {
 
 #[inline]
 fn is_on_yarn(x: i32, y: i32) -> bool {
-    let r = YARN_R.load(Ordering::Relaxed);
-    if r <= 0 {
-        return false;
-    }
-    let dx = (x - YARN_X.load(Ordering::Relaxed)) as i64;
-    let dy = (y - YARN_Y.load(Ordering::Relaxed)) as i64;
-    let rr = r as i64;
-    dx * dx + dy * dy <= rr * rr
+    YARNS.iter().any(|h| {
+        let r = h.r.load(Ordering::Relaxed) as i64;
+        let dx = (x - h.x.load(Ordering::Relaxed)) as i64;
+        let dy = (y - h.y.load(Ordering::Relaxed)) as i64;
+        r > 0 && dx * dx + dy * dy <= r * r
+    })
 }
 
 #[inline]
@@ -107,6 +121,7 @@ mod imp {
 
             match msg {
                 WM_LBUTTONDOWN => {
+                    LEFT_DOWN.store(true, Ordering::Relaxed);
                     if is_on_yarn(x, y) {
                         GRABBING_YARN.store(true, Ordering::Relaxed);
                         emit(HookEvent::MouseDown { btn: 0, x, y, flag: 2 });
@@ -121,6 +136,7 @@ mod imp {
                     });
                 }
                 WM_LBUTTONUP => {
+                    LEFT_DOWN.store(false, Ordering::Relaxed);
                     emit(HookEvent::MouseUp { btn: 0, x, y });
                     if GRABBING_YARN.swap(false, Ordering::Relaxed) {
                         return 1;
@@ -197,7 +213,9 @@ mod imp {
                     last_y = pt.y;
                     emit(HookEvent::MouseMove(pt.x, pt.y));
                 }
-                thread::sleep(Duration::from_millis(16));
+                // The cat runs at its own pace, so 30 Hz is enough unless something is being dragged
+                let dragging = LEFT_DOWN.load(Ordering::Relaxed);
+                thread::sleep(Duration::from_millis(if dragging { 16 } else { 32 }));
             }
         });
 
