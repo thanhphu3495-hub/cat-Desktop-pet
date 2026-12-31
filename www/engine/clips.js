@@ -475,6 +475,46 @@
     return p;
   }
 
+  // ---------------------------------------------------------------- social: groom, nuzzle, stalk
+  // Groom: sits, lifts a front paw to its mouth and licks it, then wipes it over the ear.
+  const groomSeq = (() => {
+    const lift = over(SIT, { chest: { y: 32, z: 5 }, head: { yaw: 0.15, pitch: 22 * DEG, roll: 0.05 }, legFL: { x: 3, y: 38, z: 21, curl: 1 } });
+    const wipe = over(lift, { head: { yaw: 0.1, pitch: 32 * DEG, roll: -22 * DEG }, earL: { pitch: 30 * DEG }, legFL: { x: 5, y: 56, z: 17, curl: 0.8 } });
+    return seq([[0, SIT], [0.15, lift], [0.55, lift], [0.68, wipe], [0.8, wipe], [0.9, lift], [1, SIT]], { tail: 0.07, earL: 0.03 });
+  })();
+  function groom(t) {
+    const p = groomSeq(t), lick = win(t, 0.15, 0.58, 0.04), beat = 0.5 - 0.5 * cos(t * 14);
+    p.head.pitch += 9 * DEG * lick * beat; p.mouth.open = 0.22 * lick * beat;
+    const rub = win(t, 0.62, 0.86, 0.03);
+    p.legFL.y += 4 * rub * sin(t * 10); p.head.roll += 0.08 * rub * sin(t * 10);
+    p.eyes.open = 1 - 0.65 * win(t, 0.1, 0.92, 0.05);
+    p.tail.curlSide += 16 * DEG * sin(t * 2);
+    return p;
+  }
+  // Nuzzle: leans in and rubs its head side to side, eyes shut happily, purring with hearts.
+  const nuzzleSeq = (() => {
+    const lean = over(IDLE0, { chest: { y: 28, z: 17 }, head: { y: 47, z: 30, pitch: 12 * DEG }, tail: { lift: 75 * DEG, curlUp: 70 * DEG }, eyes: { open: 0.25, happy: 1 } });
+    return seq([[0, IDLE0], [0.2, lean], [0.8, lean], [1, IDLE0]], { tail: 0.06 });
+  })();
+  function nuzzle(t) {
+    const p = nuzzleSeq(t), r = win(t, 0.2, 0.8, 0.06);
+    p.head.roll += 26 * DEG * r * sin(t * 3); p.head.yaw += 14 * DEG * r * sin(t * 3 + 0.25); p.head.x += 3 * r * sin(t * 3);
+    p.fx.hearts = r; p.fx.purr = r;
+    return p;
+  }
+  // Stalk: drops into a low crouch, eyes wide, then wiggles its rear, ready to pounce. Ends low: the caller makes the leap.
+  const STALK_LOW = over(IDLE0, { pelvis: { y: 17, z: -14 }, chest: { y: 15, z: 15 }, head: { y: 28, z: 28, pitch: -6 * DEG },
+    legFL: { z: 24, curl: 0.3 }, legFR: { z: 24, curl: 0.3 }, legBL: { z: -12 }, legBR: { z: -12 },
+    earL: { pitch: -5 * DEG, splay: -6 * DEG }, earR: { pitch: -5 * DEG, splay: -6 * DEG },
+    tail: { lift: -8 * DEG, curlUp: 15 * DEG, side: 0, curlSide: 0 }, eyes: { open: 1.15 }, shadow: { scale: 1.08 } });
+  const stalkSeq = seq([[0, IDLE0], [0.25, STALK_LOW], [1, STALK_LOW]], { tail: 0.05 });
+  function stalk(t) {
+    const p = stalkSeq(t), w = ss(0.5, 0.6, t);
+    p.pelvis.x += 2.6 * w * sin(t * 16); p.pelvis.y += 1.2 * w * (0.5 - 0.5 * cos(t * 32));
+    p.tail.curlSide += 35 * DEG * sin(t * 6) * ss(0.25, 0.4, t);
+    return p;
+  }
+
   // ---------------------------------------------------------------- table
   const clips = {
     idle:     { label: 'Idle',        duration: 4.0,  loop: true,  frames: 32, pose: idle },
@@ -493,6 +533,9 @@
     stretch:  { label: 'Stretch',     duration: 2.8,  loop: true,  frames: 24, pose: stretch },
     meow:     { label: 'Meow',        duration: 1.1,  loop: false, frames: 28, pose: meow, next: 'idle' },
     roll:     { label: 'Roll',        duration: 0.64, loop: true,  frames: 24, pose: roll },
+    groom:    { label: 'Groom',       duration: 4.2,  loop: false, frames: 48, pose: groom, next: 'idle' },
+    nuzzle:   { label: 'Nuzzle',      duration: 2.2,  loop: false, frames: 32, pose: nuzzle, next: 'idle' },
+    stalk:    { label: 'Stalk',       duration: 2.0,  loop: false, frames: 32, pose: stalk, next: 'idle' },
   };
   g.CatClips = { clips, scream, meowAt, MEOW, stretchAt, names: Object.keys(clips), strideLength: { walk: WALK.stride, run: RUN.stride } };
   if (typeof module !== 'undefined') module.exports = g.CatClips;

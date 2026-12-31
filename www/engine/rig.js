@@ -35,7 +35,7 @@
   //        + ALL 6 classic coats preserved intact (black, orange, white, grey, cream, tuxedo).
   const COATS = {
     kitsune: {
-      label: 'Hồ Ly Song Đuôi',
+      label: 'Twin-Tail Kitsune',
       styled: true,
       morph: { skull: [0.98, 0.98, 1.04], bodyFat: 0.95, earStyle: 'fox', earLen: 1.42, tailStyle: 'kitsune', tailLen: 1.08 },
       fur: '#FFFDF8',
@@ -62,7 +62,7 @@
       shrineMark: '#E0443E',
     },
     mochi: {
-      label: 'Mochi Tai Cụp',
+      label: 'Scottish Fold Mochi',
       styled: true,
       morph: { skull: [1.12, 1.08, 1.05], bodyFat: 1.18, earStyle: 'fold', earLen: 0.72, tailStyle: 'plume', tailLen: 0.94 },
       fur: '#FFF2EE',
@@ -87,7 +87,7 @@
       bell: '#F6C84C',
     },
     calico: {
-      label: 'Tam Thể Đuôi Cụt',
+      label: 'Bobtail Calico',
       styled: true,
       morph: { skull: [1.04, 1.02, 1.0], bodyFat: 1.08, earStyle: 'normal', earLen: 0.96, tailStyle: 'bobtail', tailLen: 0.25 },
       fur: '#FCF9F2',
@@ -114,7 +114,7 @@
       bell: '#F7CB4D',
     },
     ragdoll: {
-      label: 'Ragdoll Bờm Bông',
+      label: 'Fluffy Ragdoll',
       styled: true,
       morph: { skull: [1.05, 1.03, 1.02], bodyFat: 1.12, earStyle: 'normal', earLen: 1.02, tailStyle: 'plume', tailLen: 1.08, ruff: true },
       fur: '#FBF7F0',
@@ -141,7 +141,7 @@
       bell: '#E8EEF5',
     },
     shorthair: {
-      label: 'Anh Lông Ngắn Béo',
+      label: 'Chubby Shorthair',
       styled: true,
       morph: { skull: [1.18, 1.08, 1.05], bodyFat: 1.25, earStyle: 'round', earLen: 0.76, tailStyle: 'thick', tailLen: 0.9 },
       fur: '#7D8B9E',
@@ -167,7 +167,7 @@
       bell: '#F7CC52',
     },
     galaxy: {
-      label: 'Đêm Sao Tai Dài',
+      label: 'Starlight Galaxy',
       styled: true,
       morph: { skull: [0.96, 0.98, 1.02], bodyFat: 0.91, earStyle: 'fox', earLen: 1.36, tailStyle: 'normal', tailLen: 1.14 },
       fur: '#1B1D3B',
@@ -195,13 +195,13 @@
       moon: '#FCE076',
     },
     // ---- Classic coats (all preserved intact!) ----
-    black: { label: 'Mèo Đen (Gốc)', fur: COL.ink, rim: COL.rim, eye: COL.amber, lid: COL.amber, pupil: null, spin: [[255, 255, 255], [62, 62, 62]], stripe: null, mouth: '#A32A38' },
-    orange: { label: 'Mèo Cam Vằn', fur: '#EE8E35', rim: '#B4520F', eye: '#FFF3D6', lid: '#4A1F06', pupil: '#1D0D04', spin: [[255, 255, 255], [190, 92, 20]], stripe: '#C55F14', mouth: '#6B1420' },
-    white: { label: 'Mèo Trắng Tuyết', fur: '#F7F7F5', rim: '#B8B8C0', eye: '#5BA4E6', lid: '#3B4252', pupil: '#1A2433', spin: [[91, 164, 230], [180, 188, 200]], stripe: null, mouth: '#D6657C' },
-    grey: { label: 'Mèo Xám Khói', fur: '#6E7480', rim: '#474B54', eye: '#F2C14E', lid: '#2C2F36', pupil: '#181A1E', spin: [[242, 193, 78], [92, 96, 108]], stripe: '#525763', mouth: '#993848' },
-    cream: { label: 'Mèo Kem Sữa', fur: '#F3DFC1', rim: '#C4A57B', eye: '#5E8C61', lid: '#4A3926', pupil: '#1F1810', spin: [[255, 255, 255], [186, 152, 108]], stripe: '#D6B88D', mouth: '#A33E4D' },
+    black: { label: 'Black', fur: COL.ink, rim: COL.rim, eye: COL.amber, lid: COL.amber, pupil: null, spin: [[255, 255, 255], [62, 62, 62]], stripe: null, mouth: '#A32A38' },
+    orange: { label: 'Orange Tabby', fur: '#EE8E35', rim: '#B4520F', eye: '#FFF3D6', lid: '#4A1F06', pupil: '#1D0D04', spin: [[255, 255, 255], [190, 92, 20]], stripe: '#C55F14', mouth: '#6B1420' },
+    white: { label: 'Snow White', fur: '#F7F7F5', rim: '#B8B8C0', eye: '#5BA4E6', lid: '#3B4252', pupil: '#1A2433', spin: [[91, 164, 230], [180, 188, 200]], stripe: null, mouth: '#D6657C' },
+    grey: { label: 'Smoke Grey', fur: '#6E7480', rim: '#474B54', eye: '#F2C14E', lid: '#2C2F36', pupil: '#181A1E', spin: [[242, 193, 78], [92, 96, 108]], stripe: '#525763', mouth: '#993848' },
+    cream: { label: 'Cream', fur: '#F3DFC1', rim: '#C4A57B', eye: '#5E8C61', lid: '#4A3926', pupil: '#1F1810', spin: [[255, 255, 255], [186, 152, 108]], stripe: '#D6B88D', mouth: '#A33E4D' },
     tuxedo: {
-      label: 'Quý Tộc Tuxedo',
+      label: 'Tuxedo',
       styled: true,
       fur: '#1E2028',
       shadeTop: 'rgba(120,130,155,0.22)',

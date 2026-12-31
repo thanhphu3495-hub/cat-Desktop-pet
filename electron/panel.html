@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cat Cursor Pet — Điều khiển nhanh</title>
+<title>Cat Cursor Pet — Quick Panel</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
@@ -71,6 +71,7 @@
 
   .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
   .grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .grid-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
   .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 8px; }
 
@@ -158,7 +159,7 @@
     margin-top: auto;
     flex-shrink: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
     gap: 6px;
     padding-top: 6px;
     border-top: 1px solid rgba(0, 0, 0, 0.07);
@@ -180,6 +181,11 @@
   }
   .scroll::-webkit-scrollbar { width: 6px; }
   .scroll::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.22); border-radius: 3px; }
+  /* Which cat the Mode / Breed / Size buttons change (only shown with extra cats). */
+  .cat-tabs { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+  .cat-tabs .pill { flex: 0 0 auto; padding: 4px 9px; }
+  .cat-tabs[hidden] { display: none; }
+  .pill:disabled { opacity: 0.4; cursor: default; }
   button.danger {
     color: #c82333;
     border-color: rgba(200, 35, 51, 0.25);
@@ -192,59 +198,60 @@
   <div class="header">
     <div class="status">
       <span id="dot" class="dot"></span>
-      <span id="status-text">Bé mèo đang thức</span>
+      <span id="status-text">Cat is awake</span>
     </div>
-    <button class="close-btn" id="btn-close" title="Đóng">✕</button>
+    <button class="close-btn" id="btn-close" title="Close">✕</button>
   </div>
+  <div class="cat-tabs" id="cat-tabs" hidden></div>
 
   <div class="scroll">
   <div>
-    <div class="sec-title" id="hk-title">Hành động nhanh (Ctrl + 1..9)</div>
+    <div class="sec-title" id="hk-title">Quick actions (Ctrl + 1..9)</div>
     <div class="grid-3">
       <button class="pill" data-digit="1"><span class="k">1</span>Meow!</button>
-      <button class="pill" data-digit="2"><span class="k">2</span>Gừ tim</button>
-      <button class="pill" data-digit="3"><span class="k">3</span>Chóng mặt</button>
-      <button class="pill" data-digit="4"><span class="k">4</span>Vươn vai</button>
-      <button class="pill" data-digit="5"><span class="k">5</span>Ném len</button>
-      <button class="pill" data-digit="6"><span class="k">6</span>Đổi màu</button>
-      <button class="pill" data-digit="7"><span class="k">7</span>Đổi mode</button>
+      <button class="pill" data-digit="2"><span class="k">2</span>Purr</button>
+      <button class="pill" data-digit="3"><span class="k">3</span>Dizzy</button>
+      <button class="pill" data-digit="4"><span class="k">4</span>Stretch</button>
+      <button class="pill" data-digit="5"><span class="k">5</span>Toss yarn</button>
+      <button class="pill" data-digit="6"><span class="k">6</span>Next coat</button>
+      <button class="pill" data-digit="7"><span class="k">7</span>Next mode</button>
       <button class="pill" data-digit="8"><span class="k">8</span>Loading</button>
-      <button class="pill" data-digit="9"><span class="k">9</span>Ẩn/Hiện</button>
+      <button class="pill" data-digit="9"><span class="k">9</span>Hide/Show</button>
     </div>
   </div>
 
   <div>
-    <div class="sec-title">Chế độ hoạt động</div>
+    <div class="sec-title">Mode</div>
     <div class="grid-3">
-      <button class="pill" data-mode="follow">Theo chuột</button>
-      <button class="pill" data-mode="roam">Tự đi dạo</button>
-      <button class="pill" data-mode="sleep">Ngủ Zzz</button>
+      <button class="pill" data-mode="follow">Follow</button>
+      <button class="pill" data-mode="roam">Roam</button>
+      <button class="pill" data-mode="sleep">Sleep Zzz</button>
     </div>
   </div>
 
   <div>
-    <div class="sec-title">Bé mèo 3D mới (6 dáng riêng)</div>
+    <div class="sec-title">3D breeds (6 unique shapes)</div>
     <div class="grid-3" style="gap:4px;margin-bottom:7px">
-      <button class="coat" data-coat="kitsune" style="background:linear-gradient(135deg,#fffdf8 52%,#e0443e 100%);color:#4a1114">Hồ Ly 2 Đuôi</button>
-      <button class="coat" data-coat="mochi" style="background:linear-gradient(135deg,#fff2ee,#f9c5d1);color:#5c2436">Tai Cụp Mochi</button>
-      <button class="coat" data-coat="calico" style="background:linear-gradient(135deg,#fcf9f2 45%,#eb8b3e 72%,#2e2628 100%);color:#241912">Tam Thể Cụt</button>
-      <button class="coat" data-coat="ragdoll" style="background:linear-gradient(135deg,#fbf7f0 50%,#7b6258 100%);color:#2a201b">Ragdoll Bờm</button>
-      <button class="coat" data-coat="shorthair" style="background:linear-gradient(135deg,#7d8b9e,#b6c3d4);color:#18202c">BSH Mặt Béo</button>
-      <button class="coat" data-coat="galaxy" style="background:linear-gradient(135deg,#1b1d3b,#5b3f9e);color:#ffe88a">Đêm Sao Tiên</button>
+      <button class="coat" data-coat="kitsune" style="background:linear-gradient(135deg,#fffdf8 52%,#e0443e 100%);color:#4a1114">Kitsune</button>
+      <button class="coat" data-coat="mochi" style="background:linear-gradient(135deg,#fff2ee,#f9c5d1);color:#5c2436">Fold Mochi</button>
+      <button class="coat" data-coat="calico" style="background:linear-gradient(135deg,#fcf9f2 45%,#eb8b3e 72%,#2e2628 100%);color:#241912">Bobtail Calico</button>
+      <button class="coat" data-coat="ragdoll" style="background:linear-gradient(135deg,#fbf7f0 50%,#7b6258 100%);color:#2a201b">Ragdoll</button>
+      <button class="coat" data-coat="shorthair" style="background:linear-gradient(135deg,#7d8b9e,#b6c3d4);color:#18202c">Shorthair</button>
+      <button class="coat" data-coat="galaxy" style="background:linear-gradient(135deg,#1b1d3b,#5b3f9e);color:#ffe88a">Galaxy</button>
     </div>
-    <div class="sec-title">Bộ màu gốc (6 màu)</div>
+    <div class="sec-title">Classic coats (6)</div>
     <div class="grid-6">
-      <button class="coat" data-coat="black" style="background:#16161a;color:#eab73c">Đen</button>
-      <button class="coat" data-coat="orange" style="background:#ee8e35;color:#1b0d03">Cam</button>
-      <button class="coat" data-coat="white" style="background:#f7f7f5;color:#334155">Trắng</button>
-      <button class="coat" data-coat="grey" style="background:#6e7480;color:#fef08a">Xám</button>
-      <button class="coat" data-coat="cream" style="background:#f3dfc1;color:#4a3926">Kem</button>
+      <button class="coat" data-coat="black" style="background:#16161a;color:#eab73c">Black</button>
+      <button class="coat" data-coat="orange" style="background:#ee8e35;color:#1b0d03">Orange</button>
+      <button class="coat" data-coat="white" style="background:#f7f7f5;color:#334155">White</button>
+      <button class="coat" data-coat="grey" style="background:#6e7480;color:#fef08a">Grey</button>
+      <button class="coat" data-coat="cream" style="background:#f3dfc1;color:#4a3926">Cream</button>
       <button class="coat" data-coat="tuxedo" style="background:linear-gradient(135deg,#181a22 58%,#525866 100%);color:#4ade80">Tux</button>
     </div>
   </div>
 
   <div>
-    <div class="sec-title">Kích thước</div>
+    <div class="sec-title">Size</div>
     <div class="grid-6">
       <button class="pill" data-scale="0.65">65%</button>
       <button class="pill" data-scale="0.85">85%</button>
@@ -256,28 +263,44 @@
   </div>
 
   <div>
-    <div class="sec-title">Tùy chọn</div>
+    <div class="sec-title">Frame rate</div>
+    <div class="grid-4">
+      <button class="pill" data-fps="30">30</button>
+      <button class="pill" data-fps="60">60</button>
+      <button class="pill" data-fps="120">120</button>
+      <button class="pill" data-fps="0">Max</button>
+    </div>
+    <div class="sec-title" style="margin-top:8px">Renderer (applies after restart)</div>
+    <div class="grid-3">
+      <button class="pill" data-renderer="">Default</button>
+      <button class="pill" data-renderer="gl">OpenGL</button>
+      <button class="pill" data-renderer="vulkan">Vulkan</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec-title">Options</div>
     <div class="grid-2">
-      <label class="chk"><input type="checkbox" id="chk-yarn">Cuộn len (Kéo thẳng)</label>
-      <label class="chk"><input type="checkbox" id="chk-sound">Âm thanh mèo</label>
-      <label class="chk"><input type="checkbox" id="chk-react">Click & Cuộn chuột</label>
-      <label class="chk"><input type="checkbox" id="chk-offset">Né con trỏ gõ chữ</label>
-      <label class="chk"><input type="checkbox" id="chk-hk">Phím tắt toàn cục</label>
-      <label class="chk"><input type="checkbox" id="chk-alt">Dùng Ctrl+Alt+1..9</label>
-      <label class="chk"><input type="checkbox" id="chk-outline">Viền trắng & Bóng</label>
-      <label class="chk"><input type="checkbox" id="chk-bones">X-Ray xương 3D</label>
-      <label class="chk"><input type="checkbox" id="chk-auto">Chạy cùng Windows</label>
+      <label class="chk"><input type="checkbox" id="chk-yarn">Yarn ball (drag it)</label>
+      <label class="chk"><input type="checkbox" id="chk-sound">Cat sounds</label>
+      <label class="chk"><input type="checkbox" id="chk-react">React to clicks & scroll</label>
+      <label class="chk"><input type="checkbox" id="chk-offset">Avoid the text cursor</label>
+      <label class="chk"><input type="checkbox" id="chk-hk">Global hotkeys</label>
+      <label class="chk"><input type="checkbox" id="chk-alt">Use Ctrl+Alt+1..9</label>
+      <label class="chk"><input type="checkbox" id="chk-outline">White outline & shadow</label>
+      <label class="chk"><input type="checkbox" id="chk-bones">3D bone X-ray</label>
+      <label class="chk"><input type="checkbox" id="chk-auto">Launch at startup</label>
     </div>
   </div>
 
   <div class="mon-row">
-    <span>Màn hình:</span>
+    <span>Monitor:</span>
     <select id="sel-mon"></select>
   </div>
 
   <div class="mon-row">
-    <span>Loại pet:</span>
-    <select id="sel-kind"><option value="cat">Mèo 2D</option><option value="vrm">VRM bò 4 chân</option></select>
+    <span>Pet type:</span>
+    <select id="sel-kind"><option value="cat">Cat</option><option value="vrm">VRM (4-leg crawl)</option></select>
   </div>
   <div class="mon-row" id="row-vrm">
     <span>Model VRM:</span>
@@ -286,8 +309,9 @@
   </div>
 
   <div class="footer">
-    <button class="pill" id="btn-extra">+1 Bé mèo nữa</button>
-    <button class="pill danger" id="btn-quit">Tắt hẳn Pet</button>
+    <button class="pill" id="btn-extra">+1 more cat</button>
+    <button class="pill" id="btn-clear-extra">Remove extras</button>
+    <button class="pill danger" id="btn-quit">Quit Pet</button>
   </div>
 </div>
 
@@ -296,20 +320,58 @@
   const $ = (id) => document.getElementById(id);
   let syncing = false;
 
+  // 0 = the main cat; n = settings.extraCats[n - 1]. Mode, Breed and Size apply to the picked cat.
+  let selCat = 0;
+  let lastState = null;
+  const coatLabel = (k) => { const b = document.querySelector(`[data-coat="${k}"]`); return b ? b.textContent : k; };
+  function setForCat(field, value) {
+    const list = ((lastState && lastState.settings.extraCats) || []).map((c) => Object.assign({}, c));
+    if (selCat === 0 || !list[selCat - 1]) { window.panelAPI.updateConfig({ [field]: value }); return; }
+    list[selCat - 1][field] = value;
+    window.panelAPI.updateConfig({ extraCats: list });
+  }
+
+  function renderTabs(s) {
+    const extras = s.extraCats || [];
+    if (selCat > extras.length) selCat = 0;
+    const box = $('cat-tabs');
+    box.hidden = extras.length === 0;
+    box.innerHTML = '';
+    [{ coat: s.coat, name: 'Main' }].concat(extras.map((c, i) => ({ coat: c.coat, name: `Cat ${i + 2}` }))).forEach((c, i) => {
+      const b = document.createElement('button');
+      b.className = 'pill' + (i === selCat ? ' active' : '');
+      b.textContent = `${c.name} · ${coatLabel(c.coat)}`;
+      b.addEventListener('click', () => { selCat = i; render(lastState); });
+      box.appendChild(b);
+    });
+    // The picked cat's own values (the main cat's are the settings themselves).
+    return selCat === 0 ? { coat: s.coat, mode: s.mode, scale: s.scale } : extras[selCat - 1];
+  }
+
   function render(st) {
     if (!st) return;
+    lastState = st;
     syncing = true;
     const s = st.settings;
+    const picked = renderTabs(s);
     $('dot').className = 'dot' + (s.visible ? '' : ' off');
-    const modeTxt = s.mode === 'roam' ? 'Tự đi dạo' : s.mode === 'sleep' ? 'Đang ngủ Zzz' : 'Chạy theo chuột';
-    $('status-text').textContent = s.visible ? `Bé mèo — ${modeTxt}` : 'Bé mèo đang ẩn';
+    const extras = (s.extraCats || []).length;
+    $('btn-clear-extra').disabled = extras === 0;
+    $('btn-clear-extra').textContent = extras ? `Remove ${extras} extra` : 'No extras';
+    const modeTxt = s.mode === 'roam' ? 'Roaming' : s.mode === 'sleep' ? 'Sleeping Zzz' : 'Following cursor';
+    $('status-text').textContent = s.visible ? `Cat — ${modeTxt}` : 'Cat is hidden';
 
     const mod = s.hotkeyModifier === 'ctrl_alt' ? 'Ctrl + Alt' : 'Ctrl';
-    $('hk-title').textContent = `Hành động nhanh (${mod} + 1..9)`;
+    $('hk-title').textContent = `Quick actions (${mod} + 1..9)`;
 
-    document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === s.mode));
-    document.querySelectorAll('[data-coat]').forEach((b) => b.classList.toggle('active', b.dataset.coat === s.coat));
-    document.querySelectorAll('[data-scale]').forEach((b) => b.classList.toggle('active', Math.abs(parseFloat(b.dataset.scale) - s.scale) < 0.03));
+    document.querySelectorAll('[data-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === picked.mode);
+      // Only the main cat follows the cursor.
+      b.disabled = selCat > 0 && b.dataset.mode === 'follow';
+      b.title = b.disabled ? 'Only the main cat follows the cursor' : '';
+    });
+    document.querySelectorAll('[data-coat]').forEach((b) => b.classList.toggle('active', b.dataset.coat === picked.coat));
+    document.querySelectorAll('[data-scale]').forEach((b) => b.classList.toggle('active', Math.abs(parseFloat(b.dataset.scale) - picked.scale) < 0.03));
 
     $('chk-yarn').checked = !!s.yarnEnabled;
     $('chk-sound').checked = !!s.sound;
@@ -319,6 +381,8 @@
     $('chk-alt').checked = s.hotkeyModifier === 'ctrl_alt';
     $('chk-outline').checked = !!s.showOutline;
     $('chk-bones').checked = !!s.showBones;
+    document.querySelectorAll('[data-fps]').forEach((b) => b.classList.toggle('active', parseInt(b.dataset.fps, 10) === s.maxFps));
+    document.querySelectorAll('[data-renderer]').forEach((b) => b.classList.toggle('active', b.dataset.renderer === (s.renderer || '')));
     $('chk-auto').checked = !!st.autoStart;
 
     const sel = $('sel-mon');
@@ -337,7 +401,7 @@
     vs.innerHTML = '';
     const models = st.vrmModels || [];
     models.forEach((name) => { const o = document.createElement('option'); o.value = name; o.textContent = name.replace(/\.vrm$/i, ''); vs.appendChild(o); });
-    if (!models.length) { const o = document.createElement('option'); o.value = ''; o.textContent = '(bỏ file .vrm vào data/vrm)'; vs.appendChild(o); }
+    if (!models.length) { const o = document.createElement('option'); o.value = ''; o.textContent = '(put .vrm files in data/vrm)'; vs.appendChild(o); }
     vs.value = models.includes(s.vrmModel) ? s.vrmModel : (models[0] || '');
     $('row-vrm').style.display = kind === 'vrm' ? '' : 'none';
     syncing = false;
@@ -347,13 +411,13 @@
     b.addEventListener('click', () => window.panelAPI.triggerDigit(parseInt(b.dataset.digit, 10)));
   });
   document.querySelectorAll('[data-mode]').forEach((b) => {
-    b.addEventListener('click', () => window.panelAPI.updateConfig({ mode: b.dataset.mode }));
+    b.addEventListener('click', () => setForCat('mode', b.dataset.mode));
   });
   document.querySelectorAll('[data-coat]').forEach((b) => {
-    b.addEventListener('click', () => window.panelAPI.updateConfig({ coat: b.dataset.coat }));
+    b.addEventListener('click', () => setForCat('coat', b.dataset.coat));
   });
   document.querySelectorAll('[data-scale]').forEach((b) => {
-    b.addEventListener('click', () => window.panelAPI.updateConfig({ scale: parseFloat(b.dataset.scale) }));
+    b.addEventListener('click', () => setForCat('scale', parseFloat(b.dataset.scale)));
   });
 
   const bindChk = (id, fn) => $(id).addEventListener('change', (e) => { if (!syncing) fn(e.target.checked); });
@@ -365,6 +429,12 @@
   bindChk('chk-alt', (v) => window.panelAPI.updateConfig({ hotkeyModifier: v ? 'ctrl_alt' : 'ctrl' }));
   bindChk('chk-outline', (v) => window.panelAPI.updateConfig({ showOutline: v, showShadow: v }));
   bindChk('chk-bones', (v) => window.panelAPI.updateConfig({ showBones: v }));
+  document.querySelectorAll('[data-renderer]').forEach((b) => {
+    b.addEventListener('click', () => window.panelAPI.updateConfig({ renderer: b.dataset.renderer }));
+  });
+  document.querySelectorAll('[data-fps]').forEach((b) => {
+    b.addEventListener('click', () => window.panelAPI.updateConfig({ maxFps: parseInt(b.dataset.fps, 10) }));
+  });
   bindChk('chk-auto', (v) => window.panelAPI.setAutoStart(v));
 
   $('sel-kind').addEventListener('change', (e) => {
@@ -380,6 +450,7 @@
   });
   $('btn-close').addEventListener('click', () => window.panelAPI.hidePanel());
   $('btn-extra').addEventListener('click', () => window.panelAPI.spawnExtra());
+  $('btn-clear-extra').addEventListener('click', () => window.panelAPI.clearExtra && window.panelAPI.clearExtra());
   $('btn-quit').addEventListener('click', () => window.panelAPI.quitApp());
 
   window.panelAPI.onState(render);

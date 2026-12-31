@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cat Cursor Pet
+Comment=A desktop cat that follows your cursor and plays with yarn
+Exec=CatCursorPet --show-panel
+Icon=cat-cursor-pet
+Terminal=false
+Categories=Game;Amusement;
+StartupNotify=false

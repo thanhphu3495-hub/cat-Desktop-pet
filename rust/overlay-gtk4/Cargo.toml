@@ -1,0 +1,17 @@
+[package]
+name = "cat_cursor_overlay"
+version = "2.1.1"
+edition = "2021"
+description = "Linux/Wayland overlay for Cat Cursor Pet: the cat page in a GTK4 + WebKit 6 layer surface, driven by the main app over stdin/stdout"
+
+[[bin]]
+name = "CatCursorPetOverlay"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_12"] }
+webkit6 = "0.6"
+gtk4-layer-shell = "0.9"
+async-channel = "2"
+# assets.rs (shared with the main app) also decodes the tray PNGs.
+png = "0.17"

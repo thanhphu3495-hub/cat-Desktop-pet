@@ -2,13 +2,19 @@
  *
  *   const c = CatController.create({ x, y, scale, reducedMotion })      x, y = hotspot in CSS px
  *   c.pointerMove(x, y, tMs)   c.press('left'|'right'|'both', x, y, tMs)   c.setLoading(on)   c.setBounds(w, h)   c.setScale(s)
+ *   c.warp(x, y)  (move the whole cat there at once, e.g. to centre it when the window gets its real size)
+ *   c.feel(x, y, tMs)  (shake detection only: the real cursor, when the target the cat walks to is a smoothed one;
+ *                       move that smoothed target with c.pointerMove(x, y, tMs, { shake: false }))
  *   c.scroll(dx, dy, tMs)      wheel or swipe in px, down positive: the cat rolls until it stops
  *   c.meow(loud)               the volume changed: a scream with a speech bubble; loud 1 = turned up, 0 = turned down
  *   c.grab({ height, dy })     something is being dragged: long stretch, front paws on it. height = its top in cat units, dy = px from the
  *                              pointer down to its spot on the floor. update() returns grip {x, y, on}: where the paws hold it.   c.drop()
- *   c.trigger(clipName)        c.update(dtSec, tMs) -> { pose, x, y, scale, state }     CatRig.draw(ctx, pose, { x, y, scale })
+ *   c.trigger(clipName, { ms })  (ms: how long a 'stretch' is held, default 2400; 'groom' / 'nuzzle' / 'stalk' play once in place)   c.update(dtSec, tMs) -> { pose, x, y, scale, state }     CatRig.draw(ctx, pose, { x, y, scale })
  *   c.on('state', ({state, prev}))   c.on('hit', ({side, x, y}))   c.attach(target) -> detach()
- *   Extras: c.setReducedMotion(on); update() also returns hotspot {x, y} and away (px from the paw's spot to the hotspot).
+ *   Extras: c.setReducedMotion(on); c.setAutoSleep(on) (off: sits when idle but never lies down by itself);
+ *           c.face(x, y) (resting, turn towards that point instead of the viewer; c.face(null) to stop)
+ *           c.cancel() (stop the current action: gets up if resting, ends a stretch/purr/spin; blended)
+ *           c.setSmoothness(k) (k > 1: every switch between actions/gaits blends k times slower, default 1); update() also returns hotspot {x, y} and away (px from the paw's spot to the hotspot).
  *   tMs must come from one clock (event.timeStamp / performance.now / rAF time all share one).
  *   For dragging to work on touch, the page must set `touch-action: none` on the area the cat plays in.
  *
@@ -209,12 +215,13 @@
     const ptr = { x: o.x, y: o.y, t: null, hist: [], seen: false };
     const shake = new Shake();
     let now = 0, clock = null;
+    let faceAt = null; // resting: turn towards this point (px) instead of the viewer
     let hold = 0, holdX = 0, holdZ = 0, shakeInfo = { n: 0, kind: null }, armed = true, lastShakeT = -1e9, coolUntil = -1e9, coolSoft = -1e9, fired = null, blockSoft = false;
 
     // body
     let R = { x: 0, z: 0 }, V = { x: 0, z: 0 }, yaw = o.heading, yawV = 0, turnSign = 0, want = o.heading;
     R.x = fx(ptr.x) - D * sin(yaw); R.z = fz(ptr.y) - D * cos(yaw);
-    let Hp = { x: fx(ptr.x), z: fz(ptr.y) }, dash = null, pushed = 0, about = false, pushSide = 0, stroll = null, auto = null, restNext = null;
+    let autoSleep = true, Hp = { x: fx(ptr.x), z: fz(ptr.y) }, dash = null, pushed = 0, about = false, pushSide = 0, stroll = null, auto = null, restNext = null;
     let speed = 0, gait = 'idle', phase = 0, idleT = 0, slowT = 0, fastT = 0, satur = 0, hop = 0, leap = 0;
     // rest
     let still = 0, anchor = { x: ptr.x, y: ptr.y }, grace = 0;
@@ -224,7 +231,7 @@
     const wheel = { d: 0, dir: 1, rate: 0, until: -1e9, demo: -1e9 };         // px since the last frame, way, px/s, when scrolling counts as over
     // blending
     const cur = new Float64Array(N), prv = new Float64Array(N), raw = new Float64Array(N), off = new Float64Array(N), vel = new Float64Array(N);
-    let bl = null, lastDt = 1 / 60, fxPhase = 0, eyesPhase = 0;
+    let blendK = 1, bl = null, lastDt = 1 / 60, fxPhase = 0, eyesPhase = 0;
     // secondary motion
     const lag = { vx: 0, vz: 0, tx: 0, tz: 0, ax: 0, az: 0 }, tail = { x: 0, v: 0 }, look = { yaw: 0, ex: 0, ey: 0, w: 1 };
     const feet = {};
@@ -232,9 +239,10 @@
 
     const stationary = (n) => n === 'spinFall' || n === 'purr360';
     const isRest = (n) => n === 'sit' || n === 'lieDown' || n === 'sleep';
+    const social = (n) => n === 'groom' || n === 'nuzzle' || n === 'stalk';
 
     // ---- blending: x(t) = new(t) + d(t), d is a quintic from (offset, relative speed) to (0, 0)
-    function blend(dur) { bl = { dur, t: 0, fresh: true }; }
+    function blend(dur) { bl = { dur: dur * blendK, t: 0, fresh: true }; }
     function go(name, dur, t0) {
       if (stationary(main.name)) { // hand the clip's own turn over to the heading
         const y = cur[YAW]; yaw = wrap(yaw + y); want = wrap(want + y); prv[YAW] -= y; cur[YAW] = 0; yawV = 0;
@@ -244,7 +252,7 @@
     const YAW = CH.findIndex((c) => c[0] === 'root' && c[1] === 'yaw');
 
     // ---- input
-    function pointerMove(x, y, t) {
+    function pointerMove(x, y, t, opts) {
       if (!isFinite(x) || !isFinite(y)) return;
       if (t == null || !isFinite(t)) t = now;
       x = clamp(x, 0, W); y = clamp(y, 0, Hh);
@@ -257,6 +265,7 @@
       if (ptr.hist.length > 400) ptr.hist.splice(0, 200);
       if (auto && hypot(x - auto.px, y - auto.py) > 18) auto = null;
       if (jump || auto) return;
+      if (opts && opts.shake === false) return; // a smoothed target: its path is not the user's hand
       if (shake.add(x, y, t)) judge(t);
     }
     function judge(t) {
@@ -278,9 +287,9 @@
       wheel.until = max(wheel.until, (t != null && isFinite(t) ? min(t, now + 100) : now) + TUNE.roll.quiet * 1000);
     }
     function pointerLeave() { shake.reset(); shakeInfo = { n: 0, kind: null }; ptr.seen = false; }
-    function press(side, x, y, t) {
+    function press(side, x, y, t, opts) { // opts as for pointerMove ({ shake: false } for a smoothed target)
       if (!PAW[side]) side = 'left';
-      if (isFinite(x) && isFinite(y) && x != null && y != null) pointerMove(x, y, t);
+      if (isFinite(x) && isFinite(y) && x != null && y != null) pointerMove(x, y, t, opts);
       auto = null; restNext = null; still = 0; anchor.x = ptr.x; anchor.y = ptr.y; grace = 0;
       if (main.name === 'spinFall' || grip && grip.on) return;
       if (waiting) { waiting.push(side); if (waiting.length > 3) waiting.shift(); return; }
@@ -318,7 +327,7 @@
       return true;
     }
     function drop() { if (grip) grip.on = false; }
-    function trigger(name) {
+    function trigger(name, opts) {
       if (grip && grip.until < Infinity) drop();                 // a stretch it was only showing
       if (!C[name]) return;
       auto = null; dash = null; stroll = null; restNext = null;
@@ -328,7 +337,7 @@
       paw = null; pawQ = []; waiting = null;
       if (stationary(name)) { fired = name; armed = false; rest(); return; }
       if (name === 'meow') { meow(1); return; }
-      if (name === 'stretch') { rest(); grab({ until: now + 2400 }); return; }
+      if (name === 'stretch') { rest(); grab({ until: now + ((opts && opts.ms) || 2400) }); return; }
       if (name === 'roll') { wheel.dir = 1; wheel.rate = 1800; wheel.demo = now + TUNE.roll.demo * 1000; wheel.until = wheel.demo; rest(); return; }
       if (name === 'loading') { loadUntil = now + 4000; rest(); return; }
       if (name === 'walk' || name === 'run') { // a lap that ends where it began
@@ -345,6 +354,12 @@
       } else if (name === 'idle') { go('idle', 0.16); idleT = 0; gait = 'idle'; }
       else { go(name, 0.32); main.full = true; }     // wake
     }
+    function cancel() {
+      if (grip && grip.until < Infinity) drop();
+      fired = null; auto = null; stroll = null; restNext = null; waiting = null; paw = null; pawQ = [];
+      if (isRest(main.name) || main.name === 'wake') rouse(true);
+      else if (main.name !== 'idle') { go('idle', 0.2); idleT = 0; gait = 'idle'; }
+    }
     function settleInto(name) { restNext = null; still = name === 'sleep' ? TUNE.sleepAfter : TUNE.sitAfter; go(name, name === 'lieDown' ? 0.16 : 0.32); }
 
     // ---- pointer speed over the last 50 ms (px/s); falls to zero by itself when events stop
@@ -360,6 +375,7 @@
 
     // ---- choose a resting direction that shows the face and keeps the cat on the page
     function restYaw() {
+      if (faceAt) return atan2(fx(faceAt.x) - R.x, fz(faceAt.y) - R.z);
       const y0 = wrap(yaw), lo = -1.35, hi = -0.5;         // the curled and sitting poses only read round the hero view
       const off = (a) => { // being cut by the side of the page is better than turning into a faceless ball
         const x = sx(fx(ptr.x) - D * sin(a)), y = sy(fz(ptr.y) - D * cos(a));
@@ -484,6 +500,10 @@
         m.far = hypot(fx(ptr.x) - m.hx, fz(ptr.y) - m.hz) > max(80, m.len * 1.2) ? m.far + dt : 0;
         const gone = m.far > 0.14;       // the pointer has really left; a swing out and back has not
         if (m.t >= 1 || gone) { go('idle', gone ? 0.14 : 0.1); gait = 'idle'; idleT = 0; coolSoft = now + TUNE.cooldown * 1000; }
+      } else if (social(m.name)) { // groom, nuzzle, stalk: play once on the spot, then stand; moving the pointer away ends it early
+        m.t += dt / c.duration; still = 0;
+        const gone = hypot(ptr.x - anchor.x, ptr.y - anchor.y) > 60;
+        if (m.t >= 1 || gone) { go('idle', 0.2); gait = 'idle'; idleT = 0; anchor.x = ptr.x; anchor.y = ptr.y; }
       } else if (m.name === 'wake') {
         const fast = !m.full;
         m.t += dt / (fast ? TUNE.fastWake / F.riseAt : c.duration);
@@ -494,7 +514,7 @@
         if (stirred || loading && !paw) {
           rouse(moved > TUNE.runWakePx || ps > 260 || loading);
         } else if (m.name === 'lieDown' && m.t >= 1) go('sleep', 0.05);
-        else if (m.name === 'sit' && still > TUNE.sleepAfter) go('lieDown', 0.12, F.sitAt);
+        else if (m.name === 'sit' && autoSleep && still > TUNE.sleepAfter) go('lieDown', 0.12, F.sitAt);
       } else if (m.name === 'loading') m.t += dt / c.duration;
       else if (m.name === 'roll') {
         const Q = TUNE.roll; still = 0;
@@ -537,7 +557,7 @@
         const y = restYaw(); if (abs(wrap(y - yaw)) > 0.05) stroll = { to: y, w: 150 / D }; else settleInto(restNext);
       }
       const resting = main.name === 'idle' && !grip && !paw && !dash && !hold && gait === 'idle' && !restNext;
-      if (resting && !stroll && !stationary(main.name) && still > (isLoad ? 0.2 : TUNE.faceAfter)) {
+      if (resting && !stroll && !stationary(main.name) && still > (faceAt ? 0.05 : isLoad ? 0.2 : TUNE.faceAfter)) {
         const y = restYaw(); if (abs(wrap(y - yaw)) > 0.25) stroll = { to: y, w: 95 / D };
       }
       if (resting && !stroll && cry && cry.t < 0.5 && cos(yaw) < 0.45) stroll = { to: restYaw(), w: 330 / D };   // turn round: the open mouth is the point
@@ -622,7 +642,7 @@
       if (paw) pawLayer(P, dt);
       if (grip) {
         const near = !dash && hypot(px - R.x, pz - R.z) < D + 34;           // far away: get there first
-        grip.t += dt; grip.g += ((grip.on && near && n === 'idle' ? 1 : 0) - grip.g) * (1 - exp(-dt / 0.075));
+        grip.t += dt; grip.g += ((grip.on && near && n === 'idle' ? 1 : 0) - grip.g) * (1 - exp(-dt / (0.075 * blendK)));
         if (n === 'spinFall' || !grip.on && grip.g < 0.01) grip = null;
         else {
           const S = Lib().stretchAt(calm ? 0 : frac(grip.t / C.stretch.duration), grip.h), g = grip.g;
@@ -788,18 +808,33 @@
     }
 
     // ---- settings
+    function shift(kx, kz) { // move every world-space anchor of the cat by (kx, kz)
+      R.x += kx; R.z += kz; Hp.x += kx; Hp.z += kz; holdX += kx; holdZ += kz;
+      if (main.hx != null) { main.hx += kx; main.hz += kz; } if (grip) { grip.x += kx; grip.z += kz; }
+      if (auto) { auto.x += kx; auto.z += kz; } if (paw && paw.hx != null) { paw.hx += kx; paw.hz += kz; }
+      for (const l in feet) { const f = feet[l]; f.x += kx; f.z += kz; if (f.step) { f.step.x += kx; f.step.z += kz; if (f.step.tx != null) { f.step.tx += kx; f.step.tz += kz; } } }
+    }
     const api = {
       pointerMove, press, scroll, meow, grab, drop, trigger, update, pointerLeave,
       setLoading(v) { loading = !!v; if (!v) loadUntil = 0; },
       setBounds(w, h) { W = w > 0 ? w : Infinity; Hh = h > 0 ? h : Infinity; const x = clamp(ptr.x, 0, W), y = clamp(ptr.y, 0, Hh); if (x !== ptr.x || y !== ptr.y) { ptr.x = x; ptr.y = y; ptr.hist.length = 0; shake.reset(); startDash(); } },
       setScale(v) { // about the hotspot
         if (!(v > 0) || v === scale) return;
-        const ax = fx(ptr.x), az = fz(ptr.y); scale = v; const kx = fx(ptr.x) - ax, kz = fz(ptr.y) - az;
-        R.x += kx; R.z += kz; Hp.x += kx; Hp.z += kz; holdX += kx; holdZ += kz;
-        if (main.hx != null) { main.hx += kx; main.hz += kz; } if (grip) { grip.x += kx; grip.z += kz; }
-        if (auto) { auto.x += kx; auto.z += kz; } if (paw && paw.hx != null) { paw.hx += kx; paw.hz += kz; }
-        for (const l in feet) { const f = feet[l]; f.x += kx; f.z += kz; if (f.step) { f.step.x += kx; f.step.z += kz; if (f.step.tx != null) { f.step.tx += kx; f.step.tz += kz; } } }
+        const ax = fx(ptr.x), az = fz(ptr.y); scale = v; shift(fx(ptr.x) - ax, fz(ptr.y) - az);
       },
+      warp(x, y) {
+        const kx = fx(x) - fx(ptr.x), kz = fz(y) - fz(ptr.y);
+        ptr.x = x; ptr.y = y; ptr.hist.length = 0; shake.reset(); shift(kx, kz);
+      },
+      cancel,
+      feel(x, y, t) {
+        if (!isFinite(x) || !isFinite(y)) return;
+        if (t == null || !isFinite(t)) t = now;
+        if (shake.add(x, y, t)) judge(t);
+      },
+      setAutoSleep(v) { autoSleep = !!v; },
+      setSmoothness(k) { blendK = k > 0 ? +k : 1; },
+      face(x, y) { faceAt = x == null ? null : { x, y }; },
       setReducedMotion(v) { if (calm !== !!v) { calm = !!v; blend(0.15); } },
       on(name, f) { if (!listeners[name]) return () => {}; listeners[name].add(f); return () => listeners[name].delete(f); },
       attach,

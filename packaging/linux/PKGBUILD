@@ -1,0 +1,26 @@
+# Builds Cat Cursor Pet from the clone this file sits in:
+#   cd packaging/linux && makepkg -si
+pkgname=cat-cursor-pet
+pkgver=2.1.1
+pkgrel=1
+pkgdesc="A desktop cat that follows your cursor and plays with yarn (Wayland/Hyprland and X11)"
+arch=('x86_64')
+url="https://github.com/GOG1071/cat-Desktop-pet"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'gtk-layer-shell' 'webkitgtk-6.0' 'gtk4' 'gtk4-layer-shell'
+         'libayatana-appindicator' 'gst-plugins-good' 'libpulse' 'libx11')
+makedepends=('cargo')
+options=('!lto' '!debug')
+install=cat-cursor-pet.install
+
+_repo="$startdir/../.."
+
+build() {
+  cd "$_repo/rust"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo build --release --locked
+}
+
+package() {
+  "$_repo/packaging/linux/install-files.sh" "$_repo" "$srcdir/target/release" "$pkgdir"
+}

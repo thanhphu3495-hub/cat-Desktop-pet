@@ -34,3 +34,9 @@ vrm-src/node_modules/
 vrm-src/test/*.vrm
 vrm-src/*.cjs
 
+
+# Linux package build output
+packaging/linux/src/
+packaging/linux/pkg/
+packaging/linux/*.pkg.tar.zst
+dist/

@@ -21,9 +21,8 @@ static HOTKEYS_ENABLED: AtomicBool = AtomicBool::new(true);
 static REQUIRE_ALT: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(true);
 
-static YARN_X: AtomicI32 = AtomicI32::new(0);
-static YARN_Y: AtomicI32 = AtomicI32::new(0);
-static YARN_R: AtomicI32 = AtomicI32::new(0);
+// One circle per yarn ball (desktop px): every cat in the overlay has its own ball.
+static YARN_BALLS: std::sync::Mutex<Vec<(i32, i32, i32)>> = std::sync::Mutex::new(Vec::new());
 static GRABBING_YARN: AtomicBool = AtomicBool::new(false);
 static SWALLOW_RIGHT_UP: AtomicBool = AtomicBool::new(false);
 
@@ -34,11 +33,11 @@ pub fn set_hotkey_config(enabled: bool, require_alt: bool) {
     REQUIRE_ALT.store(require_alt, Ordering::Relaxed);
 }
 
-pub fn set_yarn_hitbox(x: i32, y: i32, r: i32) {
-    YARN_X.store(x, Ordering::Relaxed);
-    YARN_Y.store(y, Ordering::Relaxed);
-    YARN_R.store(r, Ordering::Relaxed);
-    if r <= 0 {
+pub fn set_yarn_hitboxes(balls: &[(i32, i32, i32)]) {
+    let balls: Vec<_> = balls.iter().copied().filter(|b| b.2 > 0).collect();
+    let none = balls.is_empty();
+    *YARN_BALLS.lock().unwrap() = balls;
+    if none {
         GRABBING_YARN.store(false, Ordering::Relaxed);
         SWALLOW_RIGHT_UP.store(false, Ordering::Relaxed);
     }
@@ -46,18 +45,16 @@ pub fn set_yarn_hitbox(x: i32, y: i32, r: i32) {
 
 pub fn stop() {
     RUNNING.store(false, Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    crate::kwin_cursor::shutdown();
 }
 
 #[inline]
 fn is_on_yarn(x: i32, y: i32) -> bool {
-    let r = YARN_R.load(Ordering::Relaxed);
-    if r <= 0 {
-        return false;
-    }
-    let dx = (x - YARN_X.load(Ordering::Relaxed)) as i64;
-    let dy = (y - YARN_Y.load(Ordering::Relaxed)) as i64;
-    let rr = r as i64;
-    dx * dx + dy * dy <= rr * rr
+    YARN_BALLS.lock().unwrap().iter().any(|&(bx, by, r)| {
+        let (dx, dy, rr) = ((x - bx) as i64, (y - by) as i64, r as i64);
+        dx * dx + dy * dy <= rr * rr
+    })
 }
 
 #[inline]
@@ -508,5 +505,294 @@ mod imp {
                 thread::sleep(Duration::from_secs(2));
             }
         });
+    }
+}
+
+// ========================================================================= LINUX (X11 + Wayland)
+/// Ask the running instance to fire hotkey `digit` (0 = quit). Used by `CatCursorPet --action N`,
+/// since Wayland never gives apps global hotkeys: bind it in the compositor instead.
+#[cfg(target_os = "linux")]
+pub fn send_action(digit: u8) -> bool {
+    use std::io::Write;
+    std::os::unix::net::UnixStream::connect(imp::action_socket_path())
+        .and_then(|mut s| s.write_all(format!("{}\n", digit).as_bytes()))
+        .is_ok()
+}
+
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::*;
+    use crate::platform::CursorSource;
+    use std::io::BufRead;
+    use std::thread;
+    use std::time::Duration;
+
+    pub fn last_pos() -> (i32, i32) {
+        (LAST_X.load(Ordering::Relaxed), LAST_Y.load(Ordering::Relaxed))
+    }
+
+    pub fn action_socket_path() -> String {
+        let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
+        format!("{}/cat_cursor_pet.sock", dir)
+    }
+
+    const BUTTONS: [(u32, u8); 3] = [(1 << 8, 0), (1 << 10, 1), (1 << 9, 2)]; // X11 Button1/3/2 masks
+
+    // Last global cursor position from the poller (evdev button events carry no position).
+    static LAST_X: AtomicI32 = AtomicI32::new(0);
+    static LAST_Y: AtomicI32 = AtomicI32::new(0);
+
+    pub fn start_threads() {
+        // Volume changes (keys, bar widget, apps) come from the sound server, not the keyboard.
+        thread::spawn(super::volume::run);
+
+        // 1. 60Hz global cursor poller (+ X11 button edges, so drag-stretch & clicks work on X11).
+        thread::spawn(|| {
+            let mut src = CursorSource::new();
+            if src.is_none() {
+                eprintln!("CatCursorPet: no global cursor source (needs Hyprland, KDE Plasma or X11); the cat will roam on its own");
+                return;
+            }
+            // Wayland exposes no global mouse buttons: read them from the mouse devices instead.
+            if matches!(src, CursorSource::Hyprland(_) | CursorSource::KWin(_)) {
+                thread::spawn(super::evdev::run);
+            }
+            let (mut last_x, mut last_y, mut last_mask) = (i32::MIN, i32::MIN, 0u32);
+            let mut yarn_press = 0u32; // buttons pressed on the yarn: the page gets those directly
+            while RUNNING.load(Ordering::Relaxed) {
+                if let Some((x, y, mask)) = src.query() {
+                    if x != last_x || y != last_y {
+                        last_x = x;
+                        last_y = y;
+                        LAST_X.store(x, Ordering::Relaxed);
+                        LAST_Y.store(y, Ordering::Relaxed);
+                        emit(HookEvent::MouseMove(x, y));
+                    }
+                    for (bit, btn) in BUTTONS {
+                        let (was, is) = (last_mask & bit != 0, mask & bit != 0);
+                        if !was && is {
+                            if is_on_yarn(x, y) {
+                                yarn_press |= bit;
+                            } else {
+                                emit(HookEvent::MouseDown { btn, x, y, flag: 0 });
+                            }
+                        } else if was && !is {
+                            if yarn_press & bit != 0 {
+                                yarn_press &= !bit;
+                            } else {
+                                emit(HookEvent::MouseUp { btn, x, y });
+                            }
+                        }
+                    }
+                    last_mask = mask;
+                }
+                thread::sleep(Duration::from_millis(16));
+            }
+        });
+
+        // 2. Action socket: `CatCursorPet --action N` (bind it to keys in Hyprland / your WM).
+        if std::env::args().any(|a| a == "--multi") {
+            return; // extra cats are driven from the main instance's panel
+        }
+        thread::spawn(|| {
+            let path = action_socket_path();
+            let _ = std::fs::remove_file(&path); // we hold the single-instance lock, so it is stale
+            let listener = match std::os::unix::net::UnixListener::bind(&path) {
+                Ok(l) => l,
+                Err(e) => {
+                    eprintln!("CatCursorPet: action socket {} unavailable: {}", path, e);
+                    return;
+                }
+            };
+            for stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                if std::io::BufReader::new(stream).read_line(&mut line).is_ok() {
+                    if let Ok(d) = line.trim().parse::<u8>() {
+                        if d <= 9 && (d == 0 || HOTKEYS_ENABLED.load(Ordering::Relaxed)) {
+                            emit(HookEvent::Hotkey(d));
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// Wayland mouse buttons + wheel, read straight from /dev/input/event* (mice only: devices that report
+/// BTN_LEFT). Needs read access to those nodes, e.g. a udev `uaccess` rule for ID_INPUT_MOUSE devices.
+#[cfg(target_os = "linux")]
+mod evdev {
+    use super::*;
+    use std::collections::HashSet;
+    use std::io::Read;
+    use std::sync::Mutex;
+    use std::thread;
+    use std::time::Duration;
+
+    const EV_KEY: u16 = 0x01;
+    const EV_REL: u16 = 0x02;
+    const BTN_LEFT: u16 = 0x110;
+    const BTN_RIGHT: u16 = 0x111;
+    const BTN_MIDDLE: u16 = 0x112;
+    const REL_HWHEEL: u16 = 0x06;
+    const REL_WHEEL: u16 = 0x08;
+    const EVENT_SIZE: usize = 24; // struct input_event on 64-bit: timeval(16) + type(2) + code(2) + value(4)
+
+    static OPEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+    static YARN_PRESS: AtomicI32 = AtomicI32::new(0); // bit per button pressed on the yarn (the page gets those)
+
+    /// sysfs capability bitmaps are space-separated hex words, most significant first.
+    fn has_bit(bitmap: &str, bit: usize) -> bool {
+        let words: Vec<&str> = bitmap.split_whitespace().rev().collect();
+        let (w, b) = (bit / 64, bit % 64);
+        words.get(w).and_then(|x| u64::from_str_radix(x, 16).ok()).map(|v| v >> b & 1 == 1).unwrap_or(false)
+    }
+
+    fn mice() -> Vec<String> {
+        let mut out = Vec::new();
+        if let Ok(rd) = std::fs::read_dir("/sys/class/input") {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("event") {
+                    continue;
+                }
+                let keys = std::fs::read_to_string(e.path().join("device/capabilities/key")).unwrap_or_default();
+                if has_bit(&keys, BTN_LEFT as usize) {
+                    out.push(format!("/dev/input/{}", name));
+                }
+            }
+        }
+        out
+    }
+
+    fn button(code: u16) -> Option<(u8, i32)> {
+        match code {
+            BTN_LEFT => Some((0, 1)),
+            BTN_RIGHT => Some((1, 2)),
+            BTN_MIDDLE => Some((2, 4)),
+            _ => None,
+        }
+    }
+
+    fn read_device(path: String) {
+        let mut f = match std::fs::File::open(&path) {
+            Ok(f) => f,
+            Err(_) => {
+                OPEN.lock().unwrap().as_mut().map(|s| s.remove(&path));
+                return;
+            }
+        };
+        let mut buf = [0u8; EVENT_SIZE * 32];
+        while RUNNING.load(Ordering::Relaxed) {
+            let n = match f.read(&mut buf) {
+                Ok(n) if n > 0 => n,
+                _ => break, // unplugged
+            };
+            for ev in buf[..n].chunks_exact(EVENT_SIZE) {
+                let typ = u16::from_ne_bytes([ev[16], ev[17]]);
+                let code = u16::from_ne_bytes([ev[18], ev[19]]);
+                let value = i32::from_ne_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                let (x, y) = super::imp::last_pos();
+                match (typ, button(code)) {
+                    (EV_KEY, Some((btn, bit))) if value == 1 => {
+                        if is_on_yarn(x, y) {
+                            YARN_PRESS.fetch_or(bit, Ordering::Relaxed);
+                        } else {
+                            emit(HookEvent::MouseDown { btn, x, y, flag: 0 });
+                        }
+                    }
+                    (EV_KEY, Some((btn, bit))) if value == 0 => {
+                        if YARN_PRESS.fetch_and(!bit, Ordering::Relaxed) & bit == 0 {
+                            emit(HookEvent::MouseUp { btn, x, y });
+                        }
+                    }
+                    // Same units/sign as the Windows hook: 120 per notch, + = towards the user.
+                    (EV_REL, _) if code == REL_WHEEL => emit(HookEvent::Wheel(0, -value * 120)),
+                    (EV_REL, _) if code == REL_HWHEEL => emit(HookEvent::Wheel(value * 120, 0)),
+                    _ => {}
+                }
+            }
+        }
+        OPEN.lock().unwrap().as_mut().map(|s| s.remove(&path));
+    }
+
+    pub fn run() {
+        *OPEN.lock().unwrap() = Some(HashSet::new());
+        let mut warned = false;
+        while RUNNING.load(Ordering::Relaxed) {
+            let found = mice();
+            let readable: Vec<String> = found.iter().filter(|p| std::fs::File::open(p).is_ok()).cloned().collect();
+            if !found.is_empty() && readable.is_empty() && !warned {
+                warned = true;
+                eprintln!("CatCursorPet: cannot read mouse devices in /dev/input, so clicks/scroll are not seen on Wayland. \
+                           See README (Linux) for the one-line udev rule.");
+            }
+            for p in readable {
+                let mut open = OPEN.lock().unwrap();
+                let set = open.as_mut().unwrap();
+                if set.insert(p.clone()) {
+                    thread::spawn(move || read_device(p));
+                }
+            }
+            thread::sleep(Duration::from_secs(3)); // pick up hot-plugged mice
+        }
+    }
+}
+
+/// The cat reacts to volume changes like it does to the Windows volume keys: louder -> Volume(1),
+/// quieter or muted -> Volume(0). Watches the default output through `pactl subscribe`, which works
+/// with PipeWire (pipewire-pulse) and PulseAudio, so no keyboard device is read.
+#[cfg(target_os = "linux")]
+mod volume {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    /// (volume % of the first channel, muted) of the default output.
+    fn state() -> Option<(u32, bool)> {
+        let out = |args: &[&str]| Command::new("pactl").args(args).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        let vol = out(&["get-sink-volume", "@DEFAULT_SINK@"])?;
+        let pct = vol.split('%').next()?.rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+        let muted = out(&["get-sink-mute", "@DEFAULT_SINK@"])?.contains("yes");
+        Some((pct, muted))
+    }
+
+    pub fn run() {
+        let Some(mut last) = state() else {
+            eprintln!("CatCursorPet: pactl not available, so the cat will not react to volume changes");
+            return;
+        };
+        // The watcher must end with the app: otherwise every restart leaves a `pactl subscribe`
+        // behind, and once PipeWire's client limit fills up no app can reach the sound server.
+        let mut cmd = Command::new("pactl");
+        cmd.arg("subscribe").stdout(Stdio::piped()).stderr(Stdio::null());
+        unsafe {
+            use std::os::unix::process::CommandExt;
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+        let child = cmd.spawn();
+        let Some(stdout) = child.ok().and_then(|mut c| c.stdout.take()) else {
+            eprintln!("CatCursorPet: pactl subscribe failed, so the cat will not react to volume changes");
+            return;
+        };
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if !RUNNING.load(Ordering::Relaxed) {
+                return;
+            }
+            if !(line.contains("'change' on sink") || line.contains("'change' on server")) {
+                continue;
+            }
+            let Some(now) = state() else { continue };
+            if now == last {
+                continue;
+            }
+            let louder = !now.1 && (now.0 > last.0 || last.1);
+            last = now;
+            emit(HookEvent::Volume(louder as u8));
+        }
+        eprintln!("CatCursorPet: pactl subscribe ended; volume reactions stop");
     }
 }

@@ -24,6 +24,9 @@ pub const BASE_URL: &str = "http://pet.localhost";
 #[cfg(target_os = "macos")]
 pub const BASE_URL: &str = "pet://localhost";
 
+#[cfg(target_os = "linux")]
+pub const BASE_URL: &str = "pet://localhost";
+
 impl RectPx {
     #[allow(dead_code)] // used by macOS display hopping
     pub fn contains(&self, x: i32, y: i32) -> bool {
@@ -56,6 +59,10 @@ pub fn compute_target_bounds(monitor_index: usize) -> RectPx {
                 h: wa.h.max(240),
             };
         }
+        #[cfg(target_os = "linux")]
+        {
+            return mons[monitor_index - 1].bounds;
+        }
     }
     // macOS: an NSWindow can NOT span several displays ("Displays have separate Spaces" is ON by
     // default) — AppKit clamps it onto one screen, which squeezed the pet into a corner.
@@ -69,6 +76,24 @@ pub fn compute_target_bounds(monitor_index: usize) -> RectPx {
             .unwrap_or(&mons[0]);
         let wa = m.work;
         return RectPx { x: wa.x, y: wa.y, w: wa.w.max(320), h: wa.h.max(240) };
+    }
+    // Linux/Wayland: a layer surface lives on ONE output, so "All monitors" hops like macOS.
+    // Linux/X11: one override window can span the whole virtual screen, like Windows.
+    #[cfg(target_os = "linux")]
+    {
+        if imp::uses_layer_shell() {
+            if let Some(r) = imp::pinned_monitor(&mons) {
+                return r;
+            }
+            let (cx, cy) = get_cursor_pos().unwrap_or((mons[0].bounds.x, mons[0].bounds.y));
+            let m = mons.iter().find(|m| m.bounds.contains(cx, cy)).unwrap_or(&mons[0]);
+            return m.bounds;
+        }
+        let min_x = mons.iter().map(|m| m.bounds.x).min().unwrap_or(0);
+        let min_y = mons.iter().map(|m| m.bounds.y).min().unwrap_or(0);
+        let max_r = mons.iter().map(|m| m.bounds.x + m.bounds.w).max().unwrap_or(1920);
+        let max_b = mons.iter().map(|m| m.bounds.y + m.bounds.h).max().unwrap_or(1080);
+        return RectPx { x: min_x, y: min_y, w: max_r - min_x, h: max_b - min_y };
     }
     #[cfg(target_os = "windows")]
     {
@@ -94,12 +119,12 @@ pub fn compute_target_bounds(monitor_index: usize) -> RectPx {
 
 pub fn monitor_list_json() -> Value {
     let mons = get_monitors_sorted();
-    let mut arr = vec![json!({ "index": 0, "label": "Tất cả màn hình (Ghép ngang)" })];
+    let mut arr = vec![json!({ "index": 0, "label": "All monitors (side by side)" })];
     for (i, m) in mons.iter().enumerate() {
-        let tag = if m.is_primary { " (Chính)" } else { "" };
+        let tag = if m.is_primary { " (Primary)" } else { "" };
         arr.push(json!({
             "index": i + 1,
-            "label": format!("Màn hình {}{} — {}×{}", i + 1, tag, m.bounds.w, m.bounds.h),
+            "label": format!("Monitor {}{} — {}×{}", i + 1, tag, m.bounds.w, m.bounds.h),
         }));
     }
     Value::Array(arr)
@@ -259,7 +284,7 @@ mod imp {
         let pm = get_monitors_sorted()[0].clone();
         let w = (356.0 * pm.scale).round() as i32;
         // Tall enough for every section, but clamped to the screen (content scrolls if still too short).
-        let h = ((720.0 * pm.scale).round() as i32).min(pm.work.h - 24).max(320);
+        let h = ((800.0 * pm.scale).round() as i32).min(pm.work.h - 24).max(320);
         let x = (pm.work.x + pm.work.w - w - 12).max(pm.work.x + 8);
         let y = (pm.work.y + pm.work.h - h - 12).max(pm.work.y + 8);
         // Raw Win32 placement — tao's set_inner_size is unreliable on these hidden undecorated windows.
@@ -559,7 +584,7 @@ mod imp {
         // On macOS, Menu Bar is at the TOP-RIGHT, so anchor QuickPanel neatly below the Menu Bar!
         let pm = get_monitors_sorted()[0].clone();
         let w = 356.0;
-        let h = (720.0_f64).min(pm.work.h as f64 - 34.0 - 16.0).max(320.0);
+        let h = (800.0_f64).min(pm.work.h as f64 - 34.0 - 16.0).max(320.0);
         let x = (pm.work.x as f64 + pm.work.w as f64 - w - 12.0).max(pm.work.x as f64 + 8.0);
         let y = pm.work.y as f64 + 34.0;
         panel_win.set_outer_position(LogicalPosition::new(x, y));
@@ -630,6 +655,13 @@ mod imp {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[path = "platform_linux.rs"]
+mod imp;
+
+#[cfg(target_os = "linux")]
+pub use imp::{popup_menu_open, remember_overlay_rect, uses_layer_shell, set_follow_cursor_display, set_yarn_input_shape, CursorSource};
 
 pub use imp::{
     acquire_single_instance, apply_overlay_styles, configure_panel_styles, ensure_overlay_highest,

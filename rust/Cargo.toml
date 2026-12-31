@@ -1,6 +1,6 @@
 [package]
 name = "cat_cursor_pet"
-version = "2.1.0"
+version = "2.1.1"
 edition = "2021"
 description = "Cat Cursor Pet — Ultra-light Native Rust Desktop Pet for Windows 10/11 & macOS Apple Silicon M4 (12 3D Cats, Yarn Physics, File Drag, Multi-Monitor)"
 
@@ -8,12 +8,19 @@ description = "Cat Cursor Pet — Ultra-light Native Rust Desktop Pet for Window
 name = "CatCursorPet"
 path = "src/main.rs"
 
+# Linux/Wayland draws the cat in a separate GTK4 process (overlay-gtk4): GTK4 + WebKit 6 hand frames
+# to the compositor directly, where GTK3 copies every full-screen frame back to the CPU.
+[workspace]
+members = ["overlay-gtk4"]
+default-members = [".", "overlay-gtk4"]
+
 [dependencies]
 tao = "0.30"
 # `transparent` is REQUIRED on macOS: without it wry never sets WKWebView.drawsBackground = NO,
 # so the full-screen overlay renders as an opaque WHITE sheet above every app (and the menu bar).
 wry = { version = "0.47", features = ["transparent"] }
-tray-icon = "0.19"
+# default-features off: the only default (libxdo) is Linux-only and needs libxdo installed.
+tray-icon = { version = "0.19", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 png = "0.17"
@@ -30,6 +37,14 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Registry",
   "Win32_UI_HiDpi",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+gtk = "0.18"
+# v2_40: call_async_javascript_function (a fixed function body, so per-message scripts are not kept)
+webkit2gtk = { version = "=2.0.1", features = ["v2_40"] }
+gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
+x11 = { version = "2.21", features = ["xlib"] }
 
 [profile.release]
 opt-level = "z"

@@ -28,8 +28,9 @@ const PET_SHIM_TAG: &str = r#"<script>
     onAction: (cb) => actCbs.push(cb),
     sendReady: () => post({ t: 'ready' }),
     log: (msg) => post({ t: 'log', msg: String(msg) }),
-    updateYarnHitbox: (x, y, r) => post({
-      t: 'yarn', x, y, r, cw: window.innerWidth || 1, ch: window.innerHeight || 1
+    // balls: [[x, y, r], ...], one per cat's yarn (x/y/r: the first, for older hosts).
+    updateYarnHitbox: (x, y, r, balls) => post({
+      t: 'yarn', x, y, r, balls: balls || [[x, y, r]], cw: window.innerWidth || 1, ch: window.innerHeight || 1
     }),
   };
 })();
@@ -67,11 +68,35 @@ const PANEL_SHIM_TAG: &str = r#"<script>
     setAutoStart: (enabled) => post({ t: 'autostart', enabled }),
     hidePanel: () => post({ t: 'hide' }),
     spawnExtra: () => post({ t: 'extra' }),
+    clearExtra: () => post({ t: 'clearExtra' }),
     quitApp: () => post({ t: 'quit' }),
   };
   const metrics = () => post({ t: 'metrics', w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 });
   window.addEventListener('resize', metrics);
   window.addEventListener('DOMContentLoaded', metrics);
+})();
+</script>"#;
+
+/// Linux: the overlay's input region is the yarn ball, so the page receives REAL pointer events there
+/// (instead of a swallowing OS hook). Forward them in the same "d:/u:/m:/w:" format the host uses,
+/// with flag 2 = direct hit on the yarn. Coordinates are made global with the last "b:" bounds.
+#[cfg(target_os = "linux")]
+const LINUX_INPUT_SHIM_TAG: &str = r#"<script>
+(function() {
+  let bx = 0, by = 0, held = 0;
+  const fast = window.__petFast;
+
+  window.__petFast = (s) => {
+    if (s.charCodeAt(0) === 98) { const p = s.slice(2).split(','); bx = +p[0] || 0; by = +p[1] || 0; }
+    fast(s);
+  };
+  const btn = (e) => (e.button === 2 ? 1 : e.button === 1 ? 2 : 0);
+  const gx = (e) => Math.round(e.clientX + bx), gy = (e) => Math.round(e.clientY + by);
+  window.addEventListener('mousedown', (e) => { held++; fast('d:' + btn(e) + ',' + gx(e) + ',' + gy(e) + ',2'); e.preventDefault(); }, true);
+  window.addEventListener('mouseup', (e) => { held = Math.max(0, held - 1); fast('u:' + btn(e) + ',' + gx(e) + ',' + gy(e)); }, true);
+  window.addEventListener('mousemove', (e) => { if (held) fast('m:' + gx(e) + ',' + gy(e)); }, true);
+  window.addEventListener('wheel', (e) => { fast('w:' + Math.round(e.deltaX) + ',' + Math.round(e.deltaY)); e.preventDefault(); }, { capture: true, passive: false });
+  window.addEventListener('contextmenu', (e) => e.preventDefault(), true);
 })();
 </script>"#;
 
@@ -96,7 +121,10 @@ pub fn get_web_asset(path: &str) -> Option<Asset> {
             let html = include_str!("../../www/index.html");
             Some(Asset {
                 mime: "text/html; charset=utf-8",
+                #[cfg(not(target_os = "linux"))]
                 data: Cow::Owned(inject_into_head(html, PET_SHIM_TAG)),
+                #[cfg(target_os = "linux")]
+                data: Cow::Owned(inject_into_head(html, &format!("{}\n{}", PET_SHIM_TAG, LINUX_INPUT_SHIM_TAG))),
             })
         }
         "panel.html" => {
@@ -106,6 +134,10 @@ pub fn get_web_asset(path: &str) -> Option<Asset> {
                 data: Cow::Owned(inject_into_head(html, PANEL_SHIM_TAG)),
             })
         }
+        "pet-social.js" => Some(Asset {
+            mime: "application/javascript; charset=utf-8",
+            data: Cow::Borrowed(include_bytes!("../../www/pet-social.js")),
+        }),
         "pet-app.js" => Some(Asset {
             mime: "application/javascript; charset=utf-8",
             data: Cow::Borrowed(include_bytes!("../../www/pet-app.js")),

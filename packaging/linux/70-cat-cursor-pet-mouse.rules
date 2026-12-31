@@ -1,0 +1,3 @@
+# Cat Cursor Pet: let the logged-in desktop user read mouse devices (never keyboards), so the cat
+# reacts to clicks and scrolling on Wayland, where compositors expose no global mouse buttons.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", TAG+="uaccess"
